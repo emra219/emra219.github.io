@@ -157,13 +157,16 @@ function place(t){
   view.innerHTML=flashHtml()+alertHtml(t)+'<div class="card"><h2>Place devices <span class="mut">('+chk+' logged)</span></h2>'+
    '<label>Technician placing devices</label>'+techSel('p_tech','placeTech')+'<label>Floor level tested</label><input id="p_floor" value="'+esc(t.lastFloor)+'" placeholder="e.g. Basement, 1st floor">'+
    '<div class="mut" style="margin-top:4px">Stays the same for each next device until you change it.</div>'+
-   '<label>Room / building / unit</label><input id="p_room" placeholder="e.g. Rec room, Bldg 2 Unit 4">'+
+   '<label>Building</label><input id="p_bldg" value="'+esc(t.lastBldg||'')+'" placeholder="e.g. Building 2">'+
+   '<div class="row"><div><label>Room</label><input id="p_room" value="'+esc(t.roomWord||'')+'" placeholder="e.g. Room 1"></div><div><label>Unit</label><input id="p_unit" value="'+esc(t.unitWord||'')+'" placeholder="e.g. Unit 4"></div></div>'+
    '<label>Device type</label>'+seg('g_type',['Test','Duplicate','Blank'],typeSel)+'<div id="p_dup" style="display:'+(typeSel!=='Test'?'block':'none')+'"><label id="p_ofl">'+ofLabel(typeSel)+'</label><select id="p_of">'+mainOpts(t,typeSel)+'</select><div class="mut" style="margin-top:4px">Uses the main device’s floor, room and placed time.</div></div><div id="p_bl" class="mut" style="margin-top:6px;display:'+(typeSel==='Blank'?'block':'none')+'">Blank: start and stop are both logged at the same time the main device was placed.</div>'+
    scanBox('p_code','p_cam','Scan or type #')+
    '<label><input type="checkbox" id="p_man" style="width:auto"> Enter time manually (otherwise uses scan time)</label><input id="p_time" type="datetime-local" style="display:none" value="'+loc(new Date().toISOString())+'">'+
    '<div class="row" style="margin-top:12px"><button class="p" id="p_log">Log device now</button></div></div>'+lastList(t);
   drawFlash();
-  var fl=document.getElementById('p_floor'),rm=document.getElementById('p_room'),code=document.getElementById('p_code');
+  var fl=document.getElementById('p_floor'),rm=document.getElementById('p_room'),code=document.getElementById('p_code'),bd=document.getElementById('p_bldg'),un=document.getElementById('p_unit');
+  var clean=function(v){v=v.trim();return /^(room|unit)$/i.test(v)?'':v;},word=function(v,re){var m=re.exec(v);return m?m[1]+' ':'';};
+  bd.oninput=function(){t.lastBldg=bd.value;save();};
   fl.oninput=function(){t.lastFloor=fl.value;save();};
   document.getElementById('p_tech').onchange=function(e){S.placeTech=e.target.value;save();};
   bindSeg('g_type',function(v){typeSel=v;document.querySelectorAll('#g_type button').forEach(function(b){b.classList.toggle('on',b.dataset.v===v);});document.getElementById('p_dup').style.display=v!=='Test'?'block':'none';document.getElementById('p_ofl').textContent=ofLabel(v);document.getElementById('p_of').innerHTML=mainOpts(t,v);document.getElementById('p_bl').style.display=v==='Blank'?'block':'none';});
@@ -177,20 +180,20 @@ function place(t){
       main=t.devices.find(function(d){return d.id===document.getElementById('p_of').value;});
       if(!main)return say('warn','Pick the main device first (place the main device before its duplicate or blank).');
       if(main.num===num)return say('warn','A duplicate or blank needs a different number than its main device.');
-    }else if(!fl.value.trim()||!rm.value.trim()){return say('warn','Floor level and room / building / unit are required before logging.');}
+    }else if(!fl.value.trim()||!(clean(bd.value)||clean(rm.value)||clean(un.value))){return say('warn','Floor level and at least one of building, room or unit are required before logging.');}
     var dupe=t.devices.filter(function(d){return d.num===num;});
     if(dupe.length&&!force){
-      flash={k:'warn',h:'Device <b>'+esc(num)+'</b> is already logged ('+esc(dupe[0].floor)+' / '+esc(dupe[0].room)+', '+dupe[0].type+'). Log it again?',btns:[['Log again',function(){flash=null;doLog(true);}],['Cancel',function(){flash=null;render();}]]};
-      return render2(code.value,rm.value);
+      flash={k:'warn',h:'Device <b>'+esc(num)+'</b> is already logged ('+esc(dupe[0].floor)+' / '+esc(where(dupe[0]))+', '+dupe[0].type+'). Log it again?',btns:[['Log again',function(){flash=null;doLog(true);}],['Cancel',function(){flash=null;render();}]]};
+      return render2(code.value,rm.value,un.value);
     }
     var man=document.getElementById('p_man').checked&&document.getElementById('p_time').value;
     var when=man?new Date(document.getElementById('p_time').value).toISOString():((main&&main.placed)||new Date().toISOString());
-    if(!main)t.lastFloor=fl.value.trim();
-    t.devices.push({id:uid(),num:num,type:typeSel,floor:main?main.floor:t.lastFloor,room:main?main.room:rm.value.trim(),placed:when,retrieved:typeSel==='Blank'?when:null,dupOf:main?main.num:'',by:who(),rby:typeSel==='Blank'?who():''});
+    if(!main){t.lastFloor=fl.value.trim();t.lastBldg=bd.value.trim();t.roomWord=word(clean(rm.value),/^(room)\b/i);t.unitWord=word(clean(un.value),/^(unit)\b/i);}
+    t.devices.push({id:uid(),num:num,type:typeSel,floor:main?main.floor:t.lastFloor,bldg:main?main.bldg||'':t.lastBldg,room:main?main.room:clean(rm.value),unit:main?main.unit||'':clean(un.value),placed:when,retrieved:typeSel==='Blank'?when:null,dupOf:main?main.num:'',by:who(),rby:typeSel==='Blank'?who():''});
     save();flash={k:'ok',h:main?'Logged <b>'+esc(num)+'</b> as a '+typeSel.toLowerCase()+' for <b>'+esc(main.num)+'</b> at '+fmt(when)+'.':typeSel==='Blank'?'Logged blank <b>'+esc(num)+'</b>: started and stopped at '+fmt(when)+'.':'Logged <b>'+esc(num)+'</b> at '+fmt(when)+'. Floor stays "'+esc(t.lastFloor)+'".'};
-    typeSel='Test';render();setTimeout(function(){var c=document.getElementById('p_room');if(c)c.focus();},50);
+    typeSel='Test';render();setTimeout(function(){var c=document.getElementById('p_room');if(c){c.focus();c.setSelectionRange(c.value.length,c.value.length);}},50);
   }
-  function render2(c,r){var o=document.getElementById('p_of');o=o?o.value:'';render();document.getElementById('p_code').value=c;document.getElementById('p_room').value=r;if(o)document.getElementById('p_of').value=o;}
+  function render2(c,r,u){var o=document.getElementById('p_of');o=o?o.value:'';render();document.getElementById('p_code').value=c;document.getElementById('p_room').value=r;document.getElementById('p_unit').value=u;if(o)document.getElementById('p_of').value=o;}
   document.getElementById('p_log').onclick=function(){doLog(false);};
   code.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();doLog(false);}};
   document.getElementById('p_cam').onclick=function(){openCam(function(v){code.value=v;doLog(false);});};
@@ -198,21 +201,24 @@ function place(t){
 function say(k,h){flash={k:k,h:h};var f=view.querySelector('.msg');if(f)f.remove();view.insertAdjacentHTML('afterbegin',flashHtml());}
 
 function ofLabel(v){return v==='Blank'?'Blank for (main device placed next to it)':'Duplicate of (main device placed next to it)';}
-function mainOpts(t,ty){ty=ty||'Duplicate';var m=t.devices.filter(function(d){return d.type==='Test';}).reverse();if(!m.length)return '<option value="">No main devices placed yet</option>';var free=m.find(function(d){return !t.devices.some(function(x){return x.type===ty&&x.dupOf===d.num;});})||m[0];return m.map(function(d){return '<option value="'+d.id+'"'+(d===free?' selected':'')+'>'+esc(d.num)+' — '+esc(d.floor)+' / '+esc(d.room)+'</option>';}).join('');}
+function mainOpts(t,ty){ty=ty||'Duplicate';var m=t.devices.filter(function(d){return d.type==='Test';}).reverse();if(!m.length)return '<option value="">No main devices placed yet</option>';var free=m.find(function(d){return !t.devices.some(function(x){return x.type===ty&&x.dupOf===d.num;});})||m[0];return m.map(function(d){return '<option value="'+d.id+'"'+(d===free?' selected':'')+'>'+esc(d.num)+' — '+esc(d.floor)+' / '+esc(where(d))+'</option>';}).join('');}
 function tl(d){return d.type+(d.dupOf?' of '+esc(d.dupOf):'');}
-function need(t){var n=cnt(t,'Test');var dp=t.purpose==='Real estate screening'?1:t.purpose==='Screening'?0.1:0;var bp=t.use==='Nonresidential'?0.05:0;return {n:n,dup:Math.ceil(n*dp-1e-9),blank:Math.ceil(n*bp-1e-9),dupPct:dp,blPct:bp};}
-function alertHtml(t){var r=need(t);if(!r.n)return '';var hd=cnt(t,'Duplicate'),hb=cnt(t,'Blank'),m=[],s;
+function need(t){var n=cnt(t,'Test');var dp=t.purpose==='Real estate screening'?1:t.purpose==='Screening'?0.1:0;var bp=t.use==='Nonresidential'||t.purpose==='Real estate screening'?0.05:0;return {n:n,dup:Math.ceil(n*dp-1e-9),blank:Math.ceil(n*bp-1e-9),dupPct:dp,blPct:bp};}
+/* at 100%, each location needs its own duplicate; two on one location only count once */
+function dups(t,r){if(r.dupPct!==1)return cnt(t,'Duplicate');return t.devices.filter(function(d){return d.type==='Test'&&t.devices.some(function(x){return x.type==='Duplicate'&&x.dupOf===d.num;});}).length;}
+function where(d){return [d.bldg,d.room,d.unit].filter(Boolean).join(', ');}
+function alertHtml(t){var r=need(t);if(!r.n)return '';var hd=dups(t,r),hb=cnt(t,'Blank'),m=[],s;
   if(r.dup){s=r.dup-hd;if(s>0)m.push('Need <b>'+s+' more duplicate'+(s>1?'s':'')+'</b> ('+hd+' of '+r.dup+' required: '+Math.round(r.dupPct*100)+'% of '+r.n+' locations).');}
   if(r.blank){s=r.blank-hb;if(s>0)m.push('Need <b>'+s+' more blank'+(s>1?'s':'')+'</b> ('+hb+' of '+r.blank+' required: '+Math.round(r.blPct*100)+'% of '+r.n+' locations).');}
   if(m.length)return '<div class="msg warn">'+m.join('<br>')+'</div>';
-  if(r.dup||r.blank)return '<div class="msg ok">Duplicate and blank requirements are met.</div>';return '';}
+  if(r.dup||r.blank)return '<div class="msg ok">'+esc(t.purpose)+': duplicate and blank requirements are met.</div>';return '';}
 function lastList(t){
   if(!t.devices.length)return '';
   return '<div class="card"><h2>Recently placed</h2>'+t.devices.slice(-5).reverse().map(devRow).join('')+'</div>';
 }
 function devRow(d){
   var c=d.type!=='Test'?'<span class="chip '+(d.type==='Duplicate'?'dup':'blank')+'">'+tl(d)+'</span>':'';
-  return '<div class="dev"><b>'+esc(d.num)+'</b>'+c+'<div class="mut">'+esc(d.floor)+' · '+esc(d.room)+'</div><div class="mut">Placed '+fmt(d.placed)+' · Retrieved '+fmt(d.retrieved)+'</div></div>';
+  return '<div class="dev"><b>'+esc(d.num)+'</b>'+c+'<div class="mut">'+esc(d.floor)+' · '+esc(where(d))+'</div><div class="mut">Placed '+fmt(d.placed)+' · Retrieved '+fmt(d.retrieved)+'</div></div>';
 }
 
 function retrieve(t){
@@ -237,7 +243,7 @@ function retrieve(t){
     if(!open.length&&!force){
       flash={k:'warn',h:'Device <b>'+esc(num)+'</b> already has a pick-up time ('+fmt(m[0].retrieved)+'). Overwrite with the new time?',btns:[['Overwrite',function(){m[0].retrieved=w;m[0].rby=who();flash={k:'ok',h:'Updated '+esc(num)+' to '+fmt(w)+'.'};save();render();}],['Cancel',function(){flash=null;render();}]]};return render();}
     var d=open[0]||m[0];d.retrieved=w;d.rby=who();var ex=[];if(d.type==='Test'){t.devices.forEach(function(x){if(x.type==='Duplicate'&&x.dupOf===d.num&&!x.retrieved){x.retrieved=w;x.rby=who();ex.push(x.num);}});}save();
-    flash={k:'ok',h:'Pick-up logged for <b>'+esc(num)+'</b> ('+esc(d.floor)+' / '+esc(d.room)+') at '+fmt(w)+'.'+(ex.length?' Duplicate '+ex.map(esc).join(', ')+' stamped too.':'')+(m.length>1?' <br>Note: this number appears '+m.length+' times; '+Math.max(open.length-1,0)+' left to retrieve.':'')};
+    flash={k:'ok',h:'Pick-up logged for <b>'+esc(num)+'</b> ('+esc(d.floor)+' / '+esc(where(d))+') at '+fmt(w)+'.'+(ex.length?' Duplicate '+ex.map(esc).join(', ')+' stamped too.':'')+(m.length>1?' <br>Note: this number appears '+m.length+' times; '+Math.max(open.length-1,0)+' left to retrieve.':'')};
     render();
   }
   document.getElementById('r_log').onclick=function(){doGet(code.value,when());};
@@ -250,7 +256,8 @@ function logv(t){
   '<div class="mut" style="margin-top:6px">'+cnt(t,'Test')+' locations · '+cnt(t,'Duplicate')+' duplicates · '+cnt(t,'Blank')+' blanks · '+t.devices.length+' devices · '+t.devices.filter(function(d){return d.retrieved;}).length+' retrieved</div></div>'+
   '<div class="card"><h2>All devices</h2>'+(t.devices.map(function(d){
     return '<div class="dev"><div class="row"><div><b>'+esc(d.num)+'</b>'+(d.type!=='Test'?'<span class="chip '+(d.type==='Duplicate'?'dup':'blank')+'">'+tl(d)+'</span>':'')+'</div><button class="s d" data-del="'+d.id+'">Delete</button></div>'+
-    '<div class="row" style="margin-top:6px"><input data-e="floor" data-id="'+d.id+'" value="'+esc(d.floor)+'" placeholder="Floor"><input data-e="room" data-id="'+d.id+'" value="'+esc(d.room)+'" placeholder="Room/unit"></div>'+
+    '<div class="row" style="margin-top:6px"><input data-e="floor" data-id="'+d.id+'" value="'+esc(d.floor)+'" placeholder="Floor"><input data-e="bldg" data-id="'+d.id+'" value="'+esc(d.bldg||'')+'" placeholder="Building"></div>'+
+    '<div class="row" style="margin-top:6px"><input data-e="room" data-id="'+d.id+'" value="'+esc(d.room)+'" placeholder="Room"><input data-e="unit" data-id="'+d.id+'" value="'+esc(d.unit||'')+'" placeholder="Unit"></div>'+
     '<label>Placed</label><input type="datetime-local" data-e="placed" data-id="'+d.id+'" value="'+loc(d.placed)+'">'+
     '<label>Retrieved</label><input type="datetime-local" data-e="retrieved" data-id="'+d.id+'" value="'+loc(d.retrieved)+'"></div>';
   }).join('')||'<div class="mut">Nothing logged yet.</div>')+'</div>';
@@ -271,7 +278,7 @@ function tm(iso){if(!iso)return '';var d=new Date(iso);return pad(d.getHours())+
 function rows(t){
   return t.devices.map(function(d){
     var hrs=(d.placed&&d.retrieved)?Math.round((new Date(d.retrieved)-new Date(d.placed))/360000)/10:'';
-    return [d.num,d.type,d.dupOf||'',d.floor,d.room,tm(d.placed),tm(d.retrieved),hrs];
+    return [d.num,d.type,d.dupOf||'',d.floor,d.bldg||'',d.room,d.unit||'',tm(d.placed),tm(d.retrieved),hrs];
   });
 }
 function localDl(){return {save:function(o){var ty=/\.xlsx$/.test(o.filename)?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv';var b=new Blob([o.data],{type:ty});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=o.filename;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1500);return Promise.resolve({status:'saved'});}};}
@@ -318,7 +325,7 @@ async function shareTest(t){
   try{await dl.save({filename:fn,data:txt});say('ok','Saved. Send the file to your coworker; they import it on the Techs tab.');}catch(e){}
 }
 function emailTest(t){
-  var out=t.devices.filter(function(d){return !d.retrieved;}).length,r=need(t),sd=Math.max(r.dup-cnt(t,'Duplicate'),0),sb=Math.max(r.blank-cnt(t,'Blank'),0),w=[];
+  var out=t.devices.filter(function(d){return !d.retrieved;}).length,r=need(t),sd=Math.max(r.dup-dups(t,r),0),sb=Math.max(r.blank-cnt(t,'Blank'),0),w=[];
   if(!t.devices.length)return say('warn','No devices logged yet.');
   if(out)w.push(out+' device(s) not yet picked up');
   if(sd||sb)w.push('not in compliance (need '+sd+' more duplicate(s), '+sb+' more blank(s))');
@@ -342,8 +349,8 @@ async function exportFile(t,kind){
   if(!dl)dl=localDl();
   if(!dl)return say('warn','Saving files isn\u2019t available in this view. Open the app in the Claude app or a browser tab.');
   var base=(t.address||'test').replace(/[^\w]+/g,'-').slice(0,40)+'-radon-log';
-  var r=need(t),nd=cnt(t,'Duplicate'),nb=cnt(t,'Blank'),sd=Math.max(r.dup-nd,0),sb=Math.max(r.blank-nb,0);
-  var head=['Device #','Type','Duplicate / blank of','Floor','Room / Unit','Time placed','Time retrieved','Hours deployed'];
+  var r=need(t),nd=cnt(t,'Duplicate'),nb=cnt(t,'Blank'),sd=Math.max(r.dup-dups(t,r),0),sb=Math.max(r.blank-nb,0);
+  var head=['Device #','Type','Duplicate / blank of','Floor','Building','Room','Unit','Time placed','Time retrieved','Hours deployed'];
   try{
     if(kind==='csv'){
       var q=function(v){v=String(v==null?'':v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
@@ -361,7 +368,7 @@ async function exportFile(t,kind){
         if((lab==='Duplicates required'&&sd)||(lab==='Blanks required'&&sb)){row.getCell(1).fill=red;row.getCell(2).fill=red;}
       });
       ws.getColumn(2).alignment={horizontal:'left'};
-      wd.columns=[{width:14},{width:11},{width:20},{width:16},{width:20},{width:13},{width:15},{width:15}];
+      wd.columns=[{width:14},{width:11},{width:20},{width:16},{width:18},{width:16},{width:12},{width:13},{width:15},{width:15}];
       var hr=wd.addRow(head);hr.font={bold:true};
       rows(t).forEach(function(a){wd.addRow(a);});
       var buf=await wb.xlsx.writeBuffer();
